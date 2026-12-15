@@ -92,20 +92,34 @@ def polish_commit(raw: str, conv: Convention) -> tuple[CommitDraft, PolishReport
             f"커밋 제목이 {len(subject)}자다 (권장 {COMMIT_SUBJECT_SOFT}자 이내, 최대 {COMMIT_SUBJECT_HARD}자)"
         )
 
-    prefix = subject.split(":", 1)[0].split("(", 1)[0].strip()
-    if prefix not in conv.types:
-        report.warnings.append(
-            f"제목 접두사 '{prefix}' 가 컨벤션 목록에 없다 (허용: {', '.join(conv.types)})"
-        )
+    # types 가 비어 있으면 접두사를 쓰지 않는 컨벤션이다. 검사하지 않는다.
+    if conv.types:
+        if ":" in subject:
+            prefix = subject.split(":", 1)[0].split("(", 1)[0].strip()
+            if prefix not in conv.types:
+                report.warnings.append(
+                    f"제목 접두사 '{prefix}' 가 컨벤션 목록에 없다 "
+                    f"(허용: {', '.join(conv.types)})"
+                )
+        else:
+            report.warnings.append(
+                f"제목에 접두사가 없다 (허용: {', '.join(conv.types)})"
+            )
 
     bullets = [_as_bullet(ln) for ln in lines[1:] if _as_bullet(ln)]
     lo, hi = conv.body_bullets
     if len(bullets) > hi:
-        report.fixes.append(f"본문 불릿이 {len(bullets)}개여서 상위 {hi}개만 남겼다")
+        if hi == 0:
+            report.fixes.append(
+                f"컨벤션이 제목 한 줄만 쓰도록 되어 있어 본문 {len(bullets)}줄을 덜어냈다"
+            )
+        else:
+            report.fixes.append(f"본문 불릿이 {len(bullets)}개여서 상위 {hi}개만 남겼다")
         bullets = bullets[:hi]
     elif bullets and len(bullets) < lo:
         report.warnings.append(f"본문 불릿이 {len(bullets)}개다 (컨벤션 {lo}개 이상)")
-    if not bullets:
+    # 상한이 0이면 "제목 한 줄만 쓴다"는 컨벤션이므로 비어 있는 게 정상이다.
+    if not bullets and hi > 0:
         report.warnings.append("본문이 비어 있다 (미션 기준상 본문은 선택이지만 요약 근거가 약해진다)")
 
     _warn_banned(subject + "\n" + "\n".join(bullets), conv, report)

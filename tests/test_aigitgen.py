@@ -217,6 +217,25 @@ class PolishCommitTest(unittest.TestCase):
         self.assertEqual(len(draft.bullets), self.conv.body_bullets[1])
         self.assertTrue(any("상위" in f for f in report.fixes))
 
+    def test_no_prefix_convention_is_not_warned(self):
+        """types 가 비어 있으면 접두사를 쓰지 않는 컨벤션이다. 경고하면 안 된다."""
+        conv = prompts.Convention(types=(), body_bullets=(0, 0))
+        draft, report = polish.polish_commit("restore 명령 구현 (직전 상태 자동 보관)", conv)
+        self.assertEqual(draft.subject, "restore 명령 구현 (직전 상태 자동 보관)")
+        self.assertEqual(report.warnings, [])
+
+    def test_missing_prefix_is_warned_when_types_exist(self):
+        _, report = polish.polish_commit("접두사 없는 제목\n- 내용", self.conv)
+        self.assertTrue(any("접두사가 없다" in w for w in report.warnings))
+
+    def test_title_only_convention_drops_body(self):
+        """본문 상한이 0이면 본문을 덜어내고, 비었다고 경고하지 않는다."""
+        conv = prompts.Convention(types=(), body_bullets=(0, 0))
+        draft, report = polish.polish_commit("제목만 쓴다\n- 군더더기\n- 더", conv)
+        self.assertEqual(draft.bullets, [])
+        self.assertFalse(any("본문이 비어 있다" in w for w in report.warnings))
+        self.assertTrue(any("제목 한 줄만" in f for f in report.fixes))
+
     def test_render_roundtrip(self):
         draft, _ = polish.polish_commit("feat: 추가\n- 하나\n- 둘", self.conv)
         rendered = draft.render()
