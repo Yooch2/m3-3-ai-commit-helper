@@ -1,0 +1,16 @@
+# 환경변수 / 비밀키
+.env
+*.key
+.gemini_key
+
+# 사용자별 컨벤션 설정 (예시 파일만 커밋한다)
+.ai-gitgen.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# macOS
+.DS_Store
