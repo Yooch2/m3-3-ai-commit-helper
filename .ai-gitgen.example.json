@@ -1,0 +1,18 @@
+{
+  "name": "codyssey-team",
+  "types": ["feat", "fix", "docs", "refactor", "test", "chore"],
+  "scope": "required",
+  "language": "한국어",
+  "subject_style": "'<type>(<scope>): <요약>' 형태로 쓰고 명사형으로 끝낸다. 마침표를 쓰지 않는다.",
+  "body_bullets": [3, 5],
+  "pr_checklist": [
+    "로컬에서 테스트를 실행했다",
+    "민감정보가 diff 에 포함되지 않았다",
+    "README 를 갱신했다"
+  ],
+  "banned_words": ["놀라운", "완벽한", "최고의", "혁신적인", "간단히"],
+  "extra_rules": [
+    "본문 각 불릿은 '무엇을 왜' 순서로 쓴다",
+    "PR 본문 How to Test 에는 실행 명령을 그대로 적는다"
+  ]
+}

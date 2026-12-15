@@ -12,7 +12,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from aigitgen import git_ctx, polish, prompts, sanitize
+from aigitgen import convention, git_ctx, polish, prompts, sanitize
 from aigitgen.ai_client import (
     AIClient,
     AIKeyMissing,
@@ -119,7 +119,9 @@ def prepare(args) -> tuple[git_ctx.GitChanges, str, prompts.Convention]:
     for line in report.summary_lines():
         info(f"safe-mode: {line}")
 
-    conv = prompts.DEFAULT_CONVENTION
+    conv, notes = convention.resolve(root, args.convention)
+    for note in notes:
+        info(note)
     return changes, diff_text, conv
 
 
@@ -192,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     except AIKeyMissing as exc:
         error(str(exc))
         return 2
-    except (AIRequestError, git_ctx.GitError) as exc:
+    except (AIRequestError, git_ctx.GitError, convention.ConventionError) as exc:
         error(str(exc))
         return 1
     except KeyboardInterrupt:
