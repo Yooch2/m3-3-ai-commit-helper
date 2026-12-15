@@ -583,6 +583,29 @@ OK
 **동작 확인한 버전**: Python 3.9.6(macOS 기본), 3.12.8, 3.14.8 — 모두 52개 통과.
 미션 요구는 3.10 이상이지만 `from __future__ import annotations` 덕분에 3.9에서도 돌아갑니다.
 
+### 키가 저장소에 없다는 근거
+
+```bash
+# 커밋 히스토리 전체에서 실제 키 형식을 찾는다
+git log --all -p | grep -cE "AQ\.[A-Za-z0-9_.-]{20,}|AIzaSy[A-Za-z0-9_-]{30,}"
+```
+
+```
+0
+```
+
+소스에서 키 형태 문자열이 나오는 곳은 `tests/test_aigitgen.py` 한 군데뿐이고,
+`"h = sk-ant-api03-" + "x" * 30`처럼 **마스킹 규칙을 시험하려고 조립한 가짜 문자열**입니다.
+실제 키가 아니며 `aigitgen/`과 `main.py`에는 한 건도 없습니다.
+
+```bash
+grep -rn "AIza[A-Za-z0-9_-]\{30\}\|sk-ant-api\|sk-proj-" --include="*.py" aigitgen/ main.py
+```
+
+```
+(출력 없음)
+```
+
 ### 외부 의존성
 
 `requirements.txt`가 없습니다. 모든 `import`를 AST로 훑어 표준 라이브러리 밖의 모듈이
@@ -620,7 +643,7 @@ print('표준 외:', sorted(m for m in ext if m not in std and m != 'aigitgen') 
 | 1-2 `git status`로 변경 파일 목록 | `git_ctx.collect()`, `_parse_status()` | `[INFO] Git status 수집 완료: N개 파일` |
 | 1-3 `git diff`로 diff 텍스트 | `git_ctx.collect()` (unstaged + staged) | `[INFO] Git diff 수집 완료: N줄` |
 | 1-4 변경 없으면 메시지 출력 후 종료 | `main.prepare()` | 4-3절 출력 |
-| 2-1 API Key는 환경변수, 하드코딩 금지 | `ai_client.read_api_key()` | `grep -rn "AIza\|sk-" --include=*.py .` → 없음 |
+| 2-1 API Key는 환경변수, 하드코딩 금지 | `ai_client.read_api_key()` | 아래 「키가 저장소에 없다는 근거」 |
 | 2-2 호출 결과가 터미널에 출력 | `main.cmd_commit/cmd_pr` | 4-1, 4-2절 |
 | 2-3 실패 시 오류 원인 포함 | `ai_client._http_message()` | 2절의 401 / 404 / 503 출력 |
 | 2-4 모델·temperature·max_tokens를 CLI 옵션으로 | `main.build_parser()` | `python main.py commit --help` |
