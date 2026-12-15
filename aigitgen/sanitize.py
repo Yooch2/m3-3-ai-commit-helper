@@ -223,7 +223,10 @@ def _mask_assignments(text: str, _depth: int = 0) -> tuple[str, int]:
             # 숫자 값은 설정값일 가능성이 높다 (max_tokens = 1024).
             # 어느 쪽이든 값 안쪽을 한 번 더 들여다본다.
             if _depth >= 5:
-                return whole
+                # 여기까지 중첩됐으면 들여다보기를 포기하고 가린다.
+                # 통과시키면 안쪽에 남은 비밀을 검사하지 않은 채 내보내게 된다.
+                count += 1
+                return head + "[MASKED:SECRET]"
             inner, n = _mask_assignments(val, _depth + 1)
             count += n
             return head + inner

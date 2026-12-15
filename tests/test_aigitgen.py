@@ -93,6 +93,12 @@ class MaskTest(unittest.TestCase):
                 for leaked in ("hunter22", "abcdef123456", "zzzzzzzzzz"):
                     self.assertNotIn(leaked, out)
 
+    def test_deep_nesting_fails_closed(self):
+        """중첩이 너무 깊어 검사를 포기할 때는 통과가 아니라 마스킹이어야 한다."""
+        out, _ = sanitize.mask_text("a=b=c=d=e=f=password=hunter22abc")
+        self.assertIn("[MASKED:SECRET]", out)
+        self.assertNotIn("hunter22abc", out)
+
     def test_no_false_positive_on_settings(self):
         """설정값까지 가리면 diff 가 망가져 요약 품질이 떨어진다."""
         for text in ("max_tokens = 1024", "token_count = 12345",
