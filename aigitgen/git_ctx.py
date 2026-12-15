@@ -18,7 +18,9 @@ def _run(args: list[str]) -> str:
     """git 명령 하나를 실행하고 표준출력을 돌려준다."""
     try:
         done = subprocess.run(
-            ["git", *args],
+            # quotepath 를 끄지 않으면 한글 경로가 "\355\225\234..." 로 와서
+            # safe-mode 의 파일 제외 규칙(.env 등)이 경로를 못 알아본다.
+            ["git", "-c", "core.quotepath=false", *args],
             capture_output=True,
             text=True,
             encoding="utf-8",

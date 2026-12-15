@@ -37,13 +37,28 @@ MASK_RULES: list[tuple[str, re.Pattern[str], str]] = [
     ("Bearer 토큰",
      re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._-]{16,}"), "Bearer [MASKED:TOKEN]"),
     # key = value 형태의 비밀값. 값 쪽만 가린다.
+    # 키 이름 앞뒤로 접두·접미가 붙어도 (MY_API_KEY, aws_secret_access_key) 잡히게,
+    # '_' 를 단어 경계로 보는 lookbehind 와 양쪽 꼬리 허용을 넣었다.
+    ("비밀값 대입문(따옴표)",
+     re.compile(r"""(?ix)
+        (?<![A-Za-z0-9])
+        ( (?:[A-Za-z0-9]+[_.-])*
+          (?: api[_-]?key | secret | token | password | passwd | pwd
+            | credential | authorization | private[_-]?key )
+          [A-Za-z0-9_.-]*
+          \s*[:=]\s* )
+        (["'])([^\r\n]{4,}?)\2
+     """), r"\1\2[MASKED:SECRET]\2"),
     ("비밀값 대입문",
      re.compile(r"""(?ix)
-        \b((?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token
-            |client[_-]?secret|password|passwd|pwd|secret|token)
-        \s*[:=]\s*)
-        (["']?)([^\s"',;]{6,})\2
-     """), r"\1\2[MASKED:SECRET]\2"),
+        (?<![A-Za-z0-9])
+        ( (?:[A-Za-z0-9]+[_.-])*
+          (?: api[_-]?key | secret | token | password | passwd | pwd
+            | credential | authorization | private[_-]?key )
+          [A-Za-z0-9_.-]*
+          \s*[:=]\s* )
+        (?!\d+\s*$)([^\s"',;]{8,})
+     """), r"\1[MASKED:SECRET]"),
     ("이메일 주소",
      re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[MASKED:EMAIL]"),
     ("주민등록번호 형태",
@@ -108,24 +123,51 @@ class SanitizeReport:
         return out
 
 
-def _file_blocks(diff_text: str) -> list[tuple[str, str]]:
-    """diff 전문을 [(파일경로, 블록문자열)] 로 쪼갠다."""
+def _unquote(path: str) -> str:
+    """git 이 따옴표로 감싼 경로("a\\342\\200\\246.env")를 원래 문자열로 되돌린다.
+
+    `-c core.quotepath=false` 로 호출하지만, 공백이 든 경로는 여전히
+    따옴표로 감싸져 오기 때문에 여기서 한 번 더 벗긴다.
+    """
+    if len(path) >= 2 and path.startswith('"') and path.endswith('"'):
+        try:
+            return path[1:-1].encode("latin-1", "backslashreplace").decode("unicode_escape")
+        except (UnicodeDecodeError, UnicodeEncodeError):
+            return path[1:-1]
+    return path
+
+
+def _file_blocks(diff_text: str) -> list[tuple[list[str] | None, str]]:
+    """diff 전문을 [(경로목록, 블록문자열)] 로 쪼갠다.
+
+    경로를 읽지 못하면 None 을 돌려준다. 호출부는 이때 블록을 버린다(fail closed).
+    헤더를 못 읽었다는 건 어떤 파일인지 모른다는 뜻이고,
+    모르는 파일을 외부 API 로 보내는 쪽이 훨씬 위험하다.
+    """
     if not diff_text.strip():
         return []
     chunks = re.split(r"(?m)^(?=diff --git )", diff_text)
-    blocks: list[tuple[str, str]] = []
+    blocks: list[tuple[list[str] | None, str]] = []
     for chunk in chunks:
         if not chunk.strip():
             continue
-        m = re.match(r"diff --git a/(.+?) b/(.+?)(?:\n|$)", chunk)
-        path = m.group(2) if m else "(unknown)"
-        blocks.append((path, chunk))
+        m = re.match(r'diff --git (?:"?a/)(.+?)"? (?:"?b/)(.+?)"?(?:\n|$)', chunk)
+        if not m:
+            blocks.append((None, chunk))
+            continue
+        paths = [_unquote(m.group(1)), _unquote(m.group(2))]
+        blocks.append((paths, chunk))
     return blocks
 
 
 def _is_excluded(path: str, globs: tuple[str, ...]) -> bool:
     name = path.rsplit("/", 1)[-1]
     return any(fnmatch.fnmatch(path, g) or fnmatch.fnmatch(name, g) for g in globs)
+
+
+def _any_excluded(paths: list[str], globs: tuple[str, ...]) -> bool:
+    """a/ 와 b/ 중 한쪽이라도 제외 대상이면 블록 전체를 버린다 (파일 이름 변경 대응)."""
+    return any(_is_excluded(p, globs) for p in paths)
 
 
 def mask_text(text: str) -> tuple[str, dict[str, int]]:
@@ -148,8 +190,13 @@ def sanitize_diff(diff_text: str, policy: SafetyPolicy) -> tuple[str, SanitizeRe
         return diff_text, report
 
     kept: list[str] = []
-    for path, block in blocks:
-        if policy.exclude_globs and _is_excluded(path, policy.exclude_globs):
+    for paths, block in blocks:
+        if paths is None:
+            # 경로를 못 읽은 블록은 보내지 않는다. 제외 규칙을 우회할 길을 남기지 않는다.
+            report.excluded_files.append("(헤더 해석 실패 블록)")
+            continue
+        path = paths[-1]
+        if policy.exclude_globs and _any_excluded(paths, policy.exclude_globs):
             report.excluded_files.append(path)
             continue
         if policy.max_files and len(kept) >= policy.max_files:
