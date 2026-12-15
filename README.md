@@ -3,7 +3,7 @@
 `git status` / `git diff` 결과를 모아 AI API에 넘기고, 커밋 메시지와 Pull Request 초안을
 터미널에 출력하는 도구입니다. 대전 코디세이 AI 올인원 본과정 **m3-3** 미션 산출물입니다.
 
-- Python **3.10 이상** (실제로는 3.9.6 / 3.12.8 / 3.14.8 세 버전에서 테스트 통과)
+- Python **3.10 이상** (실제로는 3.9.6 / 3.12.14 / 3.14.8 세 버전에서 테스트 통과)
 - **외부 라이브러리 0개** — 표준 라이브러리만 사용 (AST로 전수 검사, 아래 「외부 의존성」 참고)
 - 터미널 전용. 웹 화면 없음
 - 커밋/PR **초안 출력까지만** 합니다. `git commit`, `git push`, GitHub PR 생성은 하지 않습니다
@@ -606,7 +606,7 @@ python3 -m unittest discover -s tests -v
 ```
 
 ```
-Ran 52 tests in 0.004s
+Ran 55 tests in 0.005s
 
 OK
 ```
@@ -618,14 +618,14 @@ OK
 |---|---|---|
 | `MaskTest` | 10 | 토큰 형식, 개인정보, 접두사 붙은 키, 중첩된 비밀, 오탐, ReDoS 회귀 |
 | `PolicyTest` | 7 | 제외 파일, 이름 변경 우회, fail closed, 파일/줄 제한, ON/OFF |
-| `PolishCommitTest` | 7 | 코드블록 제거, 제목 길이, 접두사·금지어 경고, 불릿 개수 |
+| `PolishCommitTest` | 10 | 코드블록 제거, 제목 길이, 접두사·금지어 경고, 불릿 개수, 접두사 없는 컨벤션 |
 | `PolishPRTest` | 5 | 섹션 보충, 불릿 보장, 제목 라벨·길이, 섹션 순서 |
 | `PromptTest` | 4 | 컨벤션이 프롬프트에 닿는지, diff가 맨 뒤인지 |
 | `ConventionTest` | 8 | 적재, 잘못된 값 거부, 알 수 없는 키, 예시 파일 유효성 |
 | `AIClientTest` | 8 | 환경변수 강제, 파라미터 전달, 응답 파싱, HTTP 오류 메시지 |
 | `GitStatusTest` | 3 | porcelain 파싱, 이름 변경, 빈 변경 판정 |
 
-**동작 확인한 버전**: Python 3.9.6(macOS 기본), 3.12.8, 3.14.8 — 모두 52개 통과.
+**동작 확인한 버전**: Python 3.9.6(macOS 기본), 3.12.14, 3.14.8 — 모두 55개 통과.
 미션 요구는 3.10 이상이지만 `from __future__ import annotations` 덕분에 3.9에서도 돌아갑니다.
 
 ### 키가 저장소에 없다는 근거
