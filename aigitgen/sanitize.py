@@ -36,29 +36,6 @@ MASK_RULES: list[tuple[str, re.Pattern[str], str]] = [
      re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}"), "[MASKED:SLACK_TOKEN]"),
     ("Bearer 토큰",
      re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._-]{16,}"), "Bearer [MASKED:TOKEN]"),
-    # key = value 형태의 비밀값. 값 쪽만 가린다.
-    # 키 이름 앞뒤로 접두·접미가 붙어도 (MY_API_KEY, aws_secret_access_key) 잡히게,
-    # '_' 를 단어 경계로 보는 lookbehind 와 양쪽 꼬리 허용을 넣었다.
-    ("비밀값 대입문(따옴표)",
-     re.compile(r"""(?ix)
-        (?<![A-Za-z0-9])
-        ( (?:[A-Za-z0-9]+[_.-])*
-          (?: api[_-]?key | secret | token | password | passwd | pwd
-            | credential | authorization | private[_-]?key )
-          [A-Za-z0-9_.-]*
-          \s*[:=]\s* )
-        (["'])([^\r\n]{4,}?)\2
-     """), r"\1\2[MASKED:SECRET]\2"),
-    ("비밀값 대입문",
-     re.compile(r"""(?ix)
-        (?<![A-Za-z0-9])
-        ( (?:[A-Za-z0-9]+[_.-])*
-          (?: api[_-]?key | secret | token | password | passwd | pwd
-            | credential | authorization | private[_-]?key )
-          [A-Za-z0-9_.-]*
-          \s*[:=]\s* )
-        (?!\d+\s*$)([^\s"',;]{8,})
-     """), r"\1[MASKED:SECRET]"),
     ("이메일 주소",
      re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"), "[MASKED:EMAIL]"),
     ("주민등록번호 형태",
@@ -137,6 +114,34 @@ def _unquote(path: str) -> str:
     return path
 
 
+_HEADER_RE = re.compile(
+    r'(?m)^diff --git (?:"a/(?P<qa>[^"]*)"|a/(?P<a>\S+)) (?:"b/(?P<qb>[^"]*)"|b/(?P<b>\S+))'
+)
+_MARKER_RE = re.compile(r'(?m)^(?:---|\+\+\+) (?:"?[ab]/)?(?P<p>[^\r\n]+?)"?$')
+_RENAME_RE = re.compile(r'(?m)^(?:rename|copy) (?:from|to) (?P<p>[^\r\n]+)$')
+_BINARY_RE = re.compile(r'(?m)^Binary files (?:"?a/)?(?P<a>.+?)"? and (?:"?b/)?(?P<b>.+?)"? differ$')
+
+
+def _paths_in_block(chunk: str) -> list[str]:
+    """한 블록이 건드리는 경로를 가능한 모든 출처에서 모아 합집합으로 돌려준다.
+
+    `diff --git` 헤더 한 줄만 믿지 않는다. 공백이 든 경로에서는 a/ 와 b/ 의
+    경계가 헤더만으로는 확정되지 않기 때문이다. `--- a/` `+++ b/`,
+    `rename from/to`, `Binary files ...` 까지 모아서 하나라도 제외 대상이면
+    블록 전체를 버린다.
+    """
+    found: list[str] = []
+    for regex in (_HEADER_RE, _MARKER_RE, _RENAME_RE, _BINARY_RE):
+        for m in regex.finditer(chunk):
+            for value in m.groupdict().values():
+                if not value:
+                    continue
+                path = _unquote(value.strip())
+                if path and path != "/dev/null" and path not in found:
+                    found.append(path)
+    return found
+
+
 def _file_blocks(diff_text: str) -> list[tuple[list[str] | None, str]]:
     """diff 전문을 [(경로목록, 블록문자열)] 로 쪼갠다.
 
@@ -151,12 +156,8 @@ def _file_blocks(diff_text: str) -> list[tuple[list[str] | None, str]]:
     for chunk in chunks:
         if not chunk.strip():
             continue
-        m = re.match(r'diff --git (?:"?a/)(.+?)"? (?:"?b/)(.+?)"?(?:\n|$)', chunk)
-        if not m:
-            blocks.append((None, chunk))
-            continue
-        paths = [_unquote(m.group(1)), _unquote(m.group(2))]
-        blocks.append((paths, chunk))
+        paths = _paths_in_block(chunk)
+        blocks.append((paths or None, chunk))
     return blocks
 
 
@@ -170,6 +171,50 @@ def _any_excluded(paths: list[str], globs: tuple[str, ...]) -> bool:
     return any(_is_excluded(p, globs) for p in paths)
 
 
+# ── key = value 형태의 비밀값 ───────────────────────────────────────
+# 정규식 하나로 "키워드가 섞인 키 이름"을 잡으려 하면 중첩 반복이 생겨
+# 긴 줄에서 백트래킹이 폭발한다(ReDoS). 그래서 두 단계로 나눈다.
+#   1) 단순한 대입 후보를 찾는다 (각 조각이 서로 다른 문자 클래스라 모호성이 없다)
+#   2) 키 이름에 비밀 키워드가 들어있는지는 파이썬에서 판정한다
+SECRET_KEYWORDS: tuple[str, ...] = (
+    "apikey", "api_key", "api-key", "secret", "token", "password", "passwd",
+    "pwd", "credential", "authorization", "privatekey", "private_key", "passphrase",
+)
+
+_ASSIGN_RE = re.compile(
+    r"""(?x)
+    (?P<key>[A-Za-z0-9_.\-]{1,64})
+    [ \t]*[:=][ \t]*
+    (?P<val>"[^"\r\n]{4,}"|'[^'\r\n]{4,}'|[^\s,;)\]}]{6,})
+    """
+)
+
+
+def _is_secret_key(key: str) -> bool:
+    low = key.lower().replace("-", "_")
+    flat = low.replace("_", "")
+    return any(k.replace("_", "") in flat for k in SECRET_KEYWORDS)
+
+
+def _mask_assignments(text: str) -> tuple[str, int]:
+    """키 이름이 비밀을 가리키는 대입문의 값만 가린다."""
+    count = 0
+
+    def repl(m: re.Match[str]) -> str:
+        nonlocal count
+        key, val = m.group("key"), m.group("val")
+        if not _is_secret_key(key):
+            return m.group(0)
+        # 순수 숫자 값은 설정값일 가능성이 높다 (max_tokens = 1024)
+        if val.strip("\"'").isdigit():
+            return m.group(0)
+        quote = val[0] if val[:1] in ("'", '"') else ""
+        count += 1
+        return m.group(0).replace(val, f"{quote}[MASKED:SECRET]{quote}")
+
+    return _ASSIGN_RE.sub(repl, text), count
+
+
 def mask_text(text: str) -> tuple[str, dict[str, int]]:
     """민감정보 패턴을 치환하고 (결과, 패턴별 건수) 를 돌려준다."""
     counts: dict[str, int] = {}
@@ -177,6 +222,9 @@ def mask_text(text: str) -> tuple[str, dict[str, int]]:
         text, n = pattern.subn(repl, text)
         if n:
             counts[name] = counts.get(name, 0) + n
+    text, n = _mask_assignments(text)
+    if n:
+        counts["비밀값 대입문"] = counts.get("비밀값 대입문", 0) + n
     return text, counts
 
 
