@@ -204,21 +204,33 @@ def _is_secret_key(key: str) -> bool:
     return any(k.replace("_", "") in flat for k in SECRET_KEYWORDS)
 
 
-def _mask_assignments(text: str) -> tuple[str, int]:
-    """키 이름이 비밀을 가리키는 대입문의 값만 가린다."""
+def _mask_assignments(text: str, _depth: int = 0) -> tuple[str, int]:
+    """키 이름이 비밀을 가리키는 대입문의 값만 가린다.
+
+    비밀이 아닌 키를 만나도 그 값을 그냥 통과시키지 않는다. 값 안에 다른
+    대입이 숨어 있을 수 있기 때문이다 (`f(host=localhost,password=hunter22)`).
+    값은 항상 원본보다 짧으므로 재귀는 끝난다. _depth 는 안전장치다.
+    """
     count = 0
 
     def repl(m: re.Match[str]) -> str:
         nonlocal count
         key, val = m.group("key"), m.group("val")
-        if not _is_secret_key(key):
-            return m.group(0)
-        # 순수 숫자 값은 설정값일 가능성이 높다 (max_tokens = 1024)
-        if val.strip(_VALUE_TRIM).isdigit():
-            return m.group(0)
+        whole = m.group(0)
+        head = whole[: len(whole) - len(val)]   # "key=" 부분
+
+        if not _is_secret_key(key) or val.strip(_VALUE_TRIM).isdigit():
+            # 숫자 값은 설정값일 가능성이 높다 (max_tokens = 1024).
+            # 어느 쪽이든 값 안쪽을 한 번 더 들여다본다.
+            if _depth >= 5:
+                return whole
+            inner, n = _mask_assignments(val, _depth + 1)
+            count += n
+            return head + inner
+
         quote = val[0] if val[:1] in ("'", '"') else ""
         count += 1
-        return m.group(0).replace(val, f"{quote}[MASKED:SECRET]{quote}")
+        return head + f"{quote}[MASKED:SECRET]{quote}"
 
     return _ASSIGN_RE.sub(repl, text), count
 

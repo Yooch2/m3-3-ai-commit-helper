@@ -81,11 +81,24 @@ class MaskTest(unittest.TestCase):
                 self.assertNotIn("defghij", out)
                 self.assertNotIn("zabcdefg", out)
 
+    def test_secret_hidden_behind_harmless_key(self):
+        """비밀이 아닌 키의 값 안에 숨은 비밀도 찾아야 한다."""
+        for text in ("f(host=localhost,password=hunter22)",
+                     'url = "?a=1&token=abcdef123456"',
+                     "connect(user=alice,password=hunter22)",
+                     "opts(timeout=60,api_key=zzzzzzzzzz)"):
+            with self.subTest(text=text):
+                out, _ = sanitize.mask_text(text)
+                self.assertIn("[MASKED:SECRET]", out)
+                for leaked in ("hunter22", "abcdef123456", "zzzzzzzzzz"):
+                    self.assertNotIn(leaked, out)
+
     def test_no_false_positive_on_settings(self):
         """설정값까지 가리면 diff 가 망가져 요약 품질이 떨어진다."""
         for text in ("max_tokens = 1024", "token_count = 12345",
                      "if authorized: pass", "secrets = []", "timeout = 60",
-                     "max_tokens: 100000,", '"token": 1024,'):
+                     "max_tokens: 100000,", '"token": 1024,',
+                     "f(host=localhost,port=8080)"):
             with self.subTest(text=text):
                 self.assert_untouched(text)
 
