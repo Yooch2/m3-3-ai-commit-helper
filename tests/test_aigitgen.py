@@ -67,10 +67,25 @@ class MaskTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assert_masked(text)
 
+    def test_long_key_name_still_matched(self):
+        """키 이름이 아주 길어도 키워드를 놓치지 않아야 한다 (앵커 회귀 방지)."""
+        self.assert_masked("password_" + "x" * 60 + "=secret123")
+        self.assert_masked("x" * 60 + "_password=secret123")
+
+    def test_value_with_delimiters(self):
+        """값 안에 ) , } 가 섞여도 뒷부분이 남으면 안 된다."""
+        for text in ("password=ab)cdefghij", "token=abc,defghij", "api_key=xy}zabcdefg"):
+            with self.subTest(text=text):
+                out, _ = sanitize.mask_text(text)
+                self.assertNotIn("cdefghij", out)
+                self.assertNotIn("defghij", out)
+                self.assertNotIn("zabcdefg", out)
+
     def test_no_false_positive_on_settings(self):
         """설정값까지 가리면 diff 가 망가져 요약 품질이 떨어진다."""
         for text in ("max_tokens = 1024", "token_count = 12345",
-                     "if authorized: pass", "secrets = []", "timeout = 60"):
+                     "if authorized: pass", "secrets = []", "timeout = 60",
+                     "max_tokens: 100000,", '"token": 1024,'):
             with self.subTest(text=text):
                 self.assert_untouched(text)
 

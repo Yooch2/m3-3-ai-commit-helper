@@ -181,13 +181,21 @@ SECRET_KEYWORDS: tuple[str, ...] = (
     "pwd", "credential", "authorization", "privatekey", "private_key", "passphrase",
 )
 
+# 키 이름은 식별자 경계에서 시작해야 한다. 앵커가 없으면 긴 키 이름의
+# 뒤쪽 일부만 매치되어 (password_xxxx...=) 키워드를 놓친다.
+# 값 쪽은 공백 전까지 통째로 잡는다. ')' 나 ',' 에서 끊으면
+# 비밀 안에 그 문자가 들어 있을 때 뒷부분이 그대로 남는다.
 _ASSIGN_RE = re.compile(
     r"""(?x)
-    (?P<key>[A-Za-z0-9_.\-]{1,64})
+    (?<![A-Za-z0-9_.\-])
+    (?P<key>[A-Za-z0-9_.\-]+)
     [ \t]*[:=][ \t]*
-    (?P<val>"[^"\r\n]{4,}"|'[^'\r\n]{4,}'|[^\s,;)\]}]{6,})
+    (?P<val>"[^"\r\n]{4,}"|'[^'\r\n]{4,}'|[^\s]{6,})
     """
 )
+
+# 값이 설정값인지 볼 때 함께 떼어낼 구두점 (JSON·함수 호출 꼬리)
+_VALUE_TRIM = "\"'`,;)]}"
 
 
 def _is_secret_key(key: str) -> bool:
@@ -206,7 +214,7 @@ def _mask_assignments(text: str) -> tuple[str, int]:
         if not _is_secret_key(key):
             return m.group(0)
         # 순수 숫자 값은 설정값일 가능성이 높다 (max_tokens = 1024)
-        if val.strip("\"'").isdigit():
+        if val.strip(_VALUE_TRIM).isdigit():
             return m.group(0)
         quote = val[0] if val[:1] in ("'", '"') else ""
         count += 1
